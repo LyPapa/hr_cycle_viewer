@@ -9,7 +9,7 @@
           <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
           <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <application
-        android:label="hrm_test"
+        android:label="hrm_tester"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

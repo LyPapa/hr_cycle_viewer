@@ -36,7 +36,7 @@ class ViewerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Gyakorlatsor adaptáció',
+      title: 'hrm_tester',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.teal),
       home: const HomePage(),
@@ -760,7 +760,7 @@ class _HomePageState extends State<HomePage> {
       onKeyEvent: _onKey,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Gyakorlatsor adaptáció'),
+          title: const Text('hrm_tester'),
           actions: [
             IconButton(
               tooltip: 'Fütty teszt',
@@ -979,7 +979,7 @@ class _HomePageState extends State<HomePage> {
             if (_plan.sets.isEmpty) _repsDone = v;
           });
         }),
-        if (locked)
+        if (locked && MediaQuery.sizeOf(context).width >= 600)
           const Text(
             '(a terv a mentéskor rögzült)',
             style: TextStyle(fontSize: 12),
@@ -1040,14 +1040,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _summary() {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     if (_plan.sets.isEmpty) {
       return Text(
-        '1. sorozat: ${_plan.targetReps} ismétlés. Csatlakoztasd a pulzusövet, indítsd a mérést a terheléssel, vagy illessz be egy mérést.',
+        compact
+            ? '1. sorozat · ${_plan.targetReps} ismétlés'
+            : '1. sorozat: ${_plan.targetReps} ismétlés. Csatlakoztasd a pulzusövet, indítsd a mérést a terheléssel, vagy illessz be egy mérést.',
       );
     }
     final next = _plan.finished
         ? 'A gyakorlatsor kész.'
         : 'Következő (${_plan.sets.length + 1}. sorozat): javasolt ${_plan.nextReps} ismétlés.';
+    if (compact) return Text(next);
     return Text(
       '$next\n'
       'Eddig: ${_plan.pattern}  |  összesen ${_plan.totalReps} a tervezett ${_plan.plannedTotal}-ből\n'
@@ -1164,13 +1168,14 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
             const SizedBox(height: 4),
-            const Text(
-              '5 s várakozás és hangjelzés után indul az első sorozat. A terhelés végét a pulzus csúcsából '
-              'észleli (a Szóköz felülírja), a pihenő a pulzus visszaállásáig tart, utána mentés, '
-              'jelzőhang és a következő sorozat. Az utolsó után két füttyentés. '
-              'Ha az elvégzett ismétlés eltér, a pihenő alatt állítsd át.',
-              style: TextStyle(fontSize: 12),
-            ),
+            if (MediaQuery.sizeOf(context).width >= 600)
+              const Text(
+                '5 s várakozás és hangjelzés után indul az első sorozat. A terhelés végét a pulzus csúcsából '
+                'észleli (a Szóköz felülírja), a pihenő a pulzus visszaállásáig tart, utána mentés, '
+                'jelzőhang és a következő sorozat. Az utolsó után két füttyentés. '
+                'Ha az elvégzett ismétlés eltér, a pihenő alatt állítsd át.',
+                style: TextStyle(fontSize: 12),
+              ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -1222,6 +1227,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _livePanel() {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     final st = _rec.state;
     String stateText;
     switch (st) {
@@ -1232,9 +1238,10 @@ class _HomePageState extends State<HomePage> {
         stateText = 'Terhelés: ${_rec.elapsed.toStringAsFixed(0)} s';
         break;
       case RecState.recovering:
-        stateText =
-            'Pihenő${_rec.autoDetected ? " (a terhelés végét észleltem)" : ""}: ${_rec.sinceLoadEnd.toStringAsFixed(0)} s '
-            '(a vagus ablak ${_rec.vagusTime.toStringAsFixed(0)} s, utána a visszaállásig tart)';
+        stateText = compact
+            ? 'Pihenő: ${_rec.sinceLoadEnd.toStringAsFixed(0)} s'
+            : 'Pihenő${_rec.autoDetected ? " (a terhelés végét észleltem)" : ""}: ${_rec.sinceLoadEnd.toStringAsFixed(0)} s '
+                  '(a vagus ablak ${_rec.vagusTime.toStringAsFixed(0)} s, utána a visszaállásig tart)';
         break;
       case RecState.done:
         stateText = 'A mérés kész';
@@ -1274,7 +1281,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
-            if (_screenAwake)
+            if (_screenAwake && MediaQuery.sizeOf(context).width >= 600)
               const Padding(
                 padding: EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -1290,11 +1297,6 @@ class _HomePageState extends State<HomePage> {
               ),
             if (_status != null)
               Text(_status!, style: const TextStyle(fontSize: 12)),
-            if (!_connected)
-              const Text(
-                'A pulzusgörbe a mérés elindítása után jelenik meg.',
-                style: TextStyle(fontSize: 12),
-              ),
             if (m != null) ...[
               const SizedBox(height: 8),
               CurveCard(
@@ -1305,7 +1307,7 @@ class _HomePageState extends State<HomePage> {
                 color: Theme.of(context).colorScheme.primary,
                 height: 260,
               ),
-            ] else ...[
+            ] else if (MediaQuery.sizeOf(context).width >= 600) ...[
               const SizedBox(height: 8),
               Container(
                 height: 170,
@@ -1314,11 +1316,6 @@ class _HomePageState extends State<HomePage> {
                   color: Theme.of(context).colorScheme.surfaceContainerHighest
                       .withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Center(
-                  child: Text(
-                    'A pulzusgrafikon a mérés elindítása után jelenik meg.',
-                  ),
                 ),
               ),
             ],

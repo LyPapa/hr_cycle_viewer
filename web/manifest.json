@@ -1,6 +1,6 @@
 {
-    "name": "hr_cycle_viewer",
-    "short_name": "hr_cycle_viewer",
+    "name": "hrm_tester",
+    "short_name": "hrm_tester",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
