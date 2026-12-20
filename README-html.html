@@ -1,0 +1,104 @@
+<h1>hrm_tester</h1>
+<p>A pulzusmérés és az edzés utáni pulzus-visszaállás követésére szolgáló Flutter alkalmazás.</p>
+<h2>Mit jelent a tau?</h2>
+<p>A <strong>tau (τ)</strong> a pulzus lecsengésének időállandója, másodpercben. Azt fejezi ki, milyen gyorsan csökken a pulzus a terhelési csúcs után a kiinduló pulzus felé. Kisebb tau gyorsabb, nagyobb tau lassabb lecsengést jelent.</p>
+<p>A program a mérés első három pulzusmintájának átlagát veszi kiinduló pulzusnak (<code>HR0</code>). A csúcs után a simított pulzusgörbére exponenciális lecsengést illeszt:</p>
+<pre><code class="text">HR(t) - HR0 ≈ A · e^(-(t - tPeak) / τ)
+</code></pre>
+<p>Itt <code>HR(t) - HR0</code> a pulzus többlete a kiinduló érték fölött, <code>tPeak</code> a pulzuscsúcs ideje, <code>A</code> pedig a csúcsnál mért többlet. A számítás a logaritmikus görbére illesztett egyenes meredekségéből becsüli a tau értékét.</p>
+<h3>Hogyan értelmezd?</h3>
+<p>Egy tau idő elteltével a modell szerint a pulzustöbblet körülbelül 37%-a marad meg, vagyis körülbelül 63%-a csökken le. Ezért a tau <strong>nem</strong> azt jelenti, hogy ennyi idő alatt áll vissza teljesen a pulzus.</p>
+<p>Például 30 másodperces tau esetén 30 másodperc múlva a csúcshoz képesti pulzustöbblet nagyjából 37%-a marad meg. Két tau után körülbelül 14%, három tau után pedig körülbelül 5% marad.</p>
+<p>A program alapértelmezett értékelési határai:</p>
+<ul>
+<li>legfeljebb 40 s: a tau önmagában nem ad figyelmeztetést;</li>
+<li>40 s fölött: figyelmeztető jelzés;</li>
+<li>70 s fölött: erősebb figyelmeztető jelzés.</li>
+</ul>
+<p>Ezek az alkalmazásban használt tájékoztató küszöbök, nem diagnosztikai határok. A tau egy illesztett modell paramétere; rövid vagy zajos mérésnél bizonytalan lehet. Ha nincs elég használható adatpont a görbe illesztéséhez, a program nem ad tau-értéket.</p>
+<h2>Tau és visszaállási idő</h2>
+<p>A tau a lecsengés sebességét jellemzi. A <code>T_rec</code> ezzel szemben azt méri, hány másodperc telik el a terhelés végétől addig, amíg a pulzus a program által megadott tűrésen belül visszaér a kiinduló értékhez. A két érték ezért nem azonos.</p>
+<h2>A képernyőn látható mérőszámok</h2>
+<table style="border: 1px solid black; border-collapse: collapse;">
+  <tr>
+    <th style="border: 1px solid black; padding: 3px;">Jelölés</th>
+    <th style="border: 1px solid black; padding: 3px;">Mit jelent?</th>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>HR0</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">Kiinduló pulzus: a mérés első három pulzusmintájának átlaga, bpm-ben.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>csúcs</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A mérés során elért legmagasabb, simított pulzus, bpm-ben.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>dHR</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A csúcs és a HR0 különbsége: <code>csúcs − HR0</code>. A zárójeles százalék <code>dHR / HR0 × 100</code>, vagyis a pulzusemelkedés aránya a kiinduló pulzushoz képest.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>f60</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A pulzustöbblet mekkora része csökkent az első 60 másodpercben: <code>(csúcs − HR(tRef + 60)) / dHR × 100</code>. A <code>tRef</code> a terhelés vége; ha ez nincs megadva, a pulzuscsúcs ideje. Például 82% azt jelenti, hogy a csúcshoz képesti emelkedés 82%-a lecsengett.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>tau</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A csúcs utáni exponenciális lecsengés becsült időállandója másodpercben. Részletes magyarázat fentebb található.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>T_rec</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">Visszaállási idő: a terhelés végétől (ha nincs jelölve, a pulzuscsúcstól) az első olyan mintáig eltelt idő, amikor a simított pulzus visszaér a HR0 közelébe. A program „közelnek” a <code>max(3 bpm, dHR 10%-a)</code> tűrést veszi. Ha a minta nem éri el ezt, az érték hiányzik.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>pihenő/terhelés</strong></td>
+    <td style="border: 1px solid black; padding: 3px;"><code>T_rec / terhelés időtartama</code>, dimenzió nélküli arány. A <code>0,9</code> azt jelenti, hogy a visszaállás a terhelés idejének 0,9-szereséig tartott.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>terhelés</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A mérés kezdetétől a terhelés végének jelöléséig eltelt idő, másodpercben.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>vagus</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A rögzítéshez használt, terhelés utáni vagus ablak hossza. Alapértelmezésben 60 másodperc; a program legalább ennek leteltéig figyeli a visszaállást.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>restTime</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A terhelés végétől a mérés tényleges befejezéséig eltelt pihenőidő, másodpercben. Nem azonos a <code>T_rec</code> értékével.</td>
+  </tr>
+  <tr>
+    <td style="border: 1px solid black; padding: 3px;"><strong>min/max</strong></td>
+    <td style="border: 1px solid black; padding: 3px;">A teljes rögzített mérés legalacsonyabb és legmagasabb nyers pulzusmintája, bpm-ben.</td>
+  </tr>
+</table>
+<h2>A piros, sárga és zöld értékelés</h2>
+<p>A szín az elvégzett sorozat pulzusgörbéjéből számított javaslatot foglalja össze. A küszöbök az alkalmazás beállításai, tájékoztató jellegűek.</p>
+<h3>Piros — csökkentendő</h3>
+<p>Piros jelzés keletkezik, ha a pulzus nem állt vissza a mérés végéig, vagy az alábbi erős figyelmeztetések valamelyike fennáll:</p>
+<ul>
+<li><code>f60 &lt; 50%</code>;</li>
+<li><code>tau &gt; 70 s</code>;</li>
+<li><code>T_rec / terhelés &gt; 5</code>.</li>
+</ul>
+<p>Egyetlen piros feltételnél, ha a pulzus visszaállt, a javaslat <strong>−15%</strong>. Legalább két piros feltételnél, illetve ha nincs visszaállás, a javaslat <strong>−25%</strong>.</p>
+<h3>Sárga — tartható</h3>
+<p>Sárga jelzésnél az ismétlésszám változtatási javaslata <strong>0%</strong>. Ez figyelmeztetés vagy kevés adat esetén jelenik meg. Figyelmeztető tartományok:</p>
+<ul>
+<li><code>50% ≤ f60 &lt; 70%</code>;</li>
+<li><code>40 s &lt; tau ≤ 70 s</code>;</li>
+<li><code>3 &lt; T_rec / terhelés ≤ 5</code>;</li>
+<li>a terhelés utolsó harmadában a pulzus még a teljes <code>dHR</code> több mint 25%-ával emelkedik.</li>
+</ul>
+<p>A program zöld vagy piros döntéshez legalább egy használható <code>f60</code> vagy <code>tau</code> értéket igényel. Ha ilyen adat nincs, és piros feltétel sem áll fenn, a javaslat sárga: <strong>tartsd az ismétlésszámot, és gyűjts hosszabb mérést</strong>.</p>
+<h3>Zöld — növelhető</h3>
+<p>Zöld jelzéshez nem lehet piros vagy sárga feltétel, és kell legalább egy használható <code>f60</code> vagy <code>tau</code> érték. A javaslat:</p>
+<ul>
+<li><strong>+20%</strong>, ha a pulzusemelkedés a kiinduló pulzus kevesebb mint 15%-a (<code>dHR / HR0 &lt; 0,15</code>);</li>
+<li>egyébként <strong>+10%</strong>.</li>
+</ul>
+<p>Külön eset: ha a pulzuscsúcs kevesebb mint 6 bpm-mel magasabb a HR0-nál, a terhelést a program túl könnyűnek tekinti, és <strong>zöld, +25%</strong> javaslatot ad.</p>
+<h2>A százalékos javaslat átváltása ismétlésszámra</h2>
+<p>A következő sorozat javasolt ismétlésszáma az utolsó tényleges sorozat ismétlésszámából indul:</p>
+<pre><code class="text">következő ismétlés = kerekítés(utolsó ismétlés × (1 + változás százaléka / 100))
+</code></pre>
+<p>Az eredmény legalább egy ismétléssel változik, ha a százalékos kerekítés egyébként ugyanazt a számot adná. Ezután a program korlátozza az értéket a célismétlés felére (de legalább 3-ra) és másfélszeresére (felfelé kerekítve).</p>
+<p>Példa 20 tényleges ismétlésnél: sárga <code>0%</code> → 20; zöld <code>+10%</code> → 22; zöld <code>+20%</code> → 24; piros <code>−15%</code> → 17; erős piros <code>−25%</code> → 15.</p>
+<p>Két egymást követő piros sorozat után a program hosszabb pihenőt vagy a gyakorlat befejezését javasolja.</p>
