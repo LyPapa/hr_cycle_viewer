@@ -52,6 +52,9 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  int _mobileTab = 0;
+  bool _mobileSettings = false;
+
   final TrainingDb _db = TrainingDb.instance;
   final SessionPlanner _plan = SessionPlanner(targetSets: 5, targetReps: 10);
   final CycleRecorder _rec = CycleRecorder();
@@ -752,6 +755,8 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_useMobileLayout(context)) return _buildMobile(context);
+
     final meas = _meas;
     final advice = _advice;
 
@@ -853,8 +858,551 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _setupPanel() {
-    final locked = _workoutId != null;
+  // ---- Mobil felület ----
+  // A lapváltás csak a widgeteket cseréli; a mérés, BLE és időzítők
+  // továbbra is ugyanebben a HomePageState-ben futnak.
+  bool _useMobileLayout(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final phone = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    return size.width < 600 || (phone && size.shortestSide < 600);
+  }
+
+  void _selectMobileTab(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _mobileTab = index;
+      _mobileSettings = false;
+    });
+  }
+
+  Widget _buildMobile(BuildContext context) {
+    const titles = ['Előkészítés', 'Mérés', 'Eredmény', 'Mentett'];
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_mobileSettings ? 'Beállítások' : titles[_mobileTab]),
+          actions: [
+            if (_connected)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Tooltip(
+                  message: 'Pulzusforrás csatlakoztatva',
+                  child: Icon(Icons.bluetooth_connected),
+                ),
+              ),
+            IconButton(
+              tooltip: _mobileSettings ? 'Beállítások bezárása' : 'Beállítások',
+              icon: Icon(_mobileSettings ? Icons.close : Icons.settings_outlined),
+              onPressed: () {
+                FocusManager.instance.primaryFocus?.unfocus();
+                setState(() => _mobileSettings = !_mobileSettings);
+              },
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: _mobileSettings
+              ? _mobileSettingsPage()
+              : _mobilePage(),
+        ),
+        bottomNavigationBar: NavigationBar(
+          height: 64,
+          selectedIndex: _mobileTab,
+          onDestinationSelected: _selectMobileTab,
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.tune), label: 'Előkészítés'),
+            NavigationDestination(icon: Icon(Icons.favorite_border), label: 'Mérés'),
+            NavigationDestination(icon: Icon(Icons.insights), label: 'Eredmény'),
+            NavigationDestination(icon: Icon(Icons.folder_open), label: 'Mentett'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobilePage() {
+    switch (_mobileTab) {
+      case 0:
+        return _mobilePreparation();
+      case 1:
+        return _mobileMeasurement();
+      case 2:
+        return _mobileResults();
+      default:
+        return _mobileSaved();
+    }
+  }
+
+  Widget _mobileList(String key, List<Widget> children) {
+    return ListView(
+      key: PageStorageKey<String>(key),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          children[i],
+        ],
+      ],
+    );
+  }
+
+  Widget _mobileButton({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    bool primary = false,
+  }) {
+    const style = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, 48)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+    );
+    return SizedBox(
+      width: double.infinity,
+      child: primary
+          ? FilledButton.icon(
+              style: style,
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: Text(label, textAlign: TextAlign.center),
+            )
+          : OutlinedButton.icon(
+              style: style,
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: Text(label, textAlign: TextAlign.center),
+            ),
+    );
+  }
+
+  List<Widget> _mobileMessages({bool includeStatus = false}) {
+    return [
+      if (_error != null)
+        Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (includeStatus && _status != null)
+        Text(_status!, style: const TextStyle(fontSize: 12)),
+      if (_saveInfo != null)
+        Text(_saveInfo!, style: const TextStyle(fontSize: 12)),
+    ];
+  }
+
+  Widget _mobileConnection() {
+    final busy = _shouldKeepScreenAwake;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(_connected ? Icons.bluetooth_connected : Icons.bluetooth),
+                const SizedBox(width: 8),
+                Expanded(child: Text(
+                  _connected
+                      ? (_simulated ? 'Szimulált pulzusforrás csatlakoztatva' : 'Pulzusöv csatlakoztatva')
+                      : 'Pulzusforrás nincs csatlakoztatva',
+                )),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _mobileButton(
+              label: _connected ? 'Lecsatlakozás' : 'Pulzusöv csatlakoztatása',
+              icon: _connected ? Icons.bluetooth_disabled : Icons.bluetooth,
+              onPressed: busy ? null : (_connected ? _disconnect : _connect),
+              primary: !_connected,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobilePreparation() {
+    final busy = _shouldKeepScreenAwake;
+    return _mobileList('preparation', [
+      _setupPanel(compact: true, extraLocked: busy),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Gyakorlatsor terve', style: Theme.of(context).textTheme.titleMedium),
+              CompactStepper(
+                label: 'Sorozat', value: _plan.targetSets, min: 1, max: 10,
+                onChanged: busy ? null : (v) => setState(() => _plan.targetSets = v),
+              ),
+              CompactStepper(
+                label: 'Cél ismétlés', value: _plan.targetReps, min: 4, max: 30,
+                onChanged: busy ? null : (v) => setState(() {
+                  _plan.targetReps = v;
+                  if (_plan.sets.isEmpty) _repsDone = v;
+                }),
+              ),
+              if (_workoutId != null)
+                const Text('A terv a mentéskor rögzült.', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              _planStrip(compact: true),
+              const SizedBox(height: 8),
+              _summary(),
+            ],
+          ),
+        ),
+      ),
+      _mobileConnection(),
+      ..._mobileMessages(includeStatus: true),
+      _mobileButton(
+        label: 'Tovább a méréshez',
+        icon: Icons.arrow_forward,
+        primary: true,
+        onPressed: () => _selectMobileTab(1),
+      ),
+      _mobileButton(
+        label: 'Új gyakorlatsor',
+        icon: Icons.restart_alt,
+        onPressed: busy ? null : _reset,
+      ),
+    ]);
+  }
+
+  Widget _mobileMeasurement() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sideBySide = constraints.maxWidth >= 560;
+        final double graphHeight = sideBySide
+            ? (constraints.maxHeight - 80).clamp(140.0, 260.0).toDouble()
+            : (constraints.maxHeight * 0.39).clamp(160.0, 260.0).toDouble();
+        final details = _mobileList('measurement', [
+          if (_countdown != null)
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Text('$_countdown', style: Theme.of(context).textTheme.displaySmall),
+                    const SizedBox(width: 12),
+                    const Expanded(child: Text('Készülj: a hangjelzésre indul az első sorozat.')),
+                  ],
+                ),
+              ),
+            )
+          else if (_auto)
+            Text(
+              '${_plan.sets.length + 1}. sorozat · $_repsDone ismétlés',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          _livePanel(mobile: true, graphHeight: graphHeight),
+          _planStrip(compact: true),
+          _summary(),
+          if (_plan.shouldStop) _stopBanner(),
+          ..._mobileMessages(),
+          if (_advice != null)
+            AdviceCard(advice: _advice!, prefix: 'Utolsó sorozat: '),
+        ]);
+        final controls = _mobileMeasurementActions();
+        if (sideBySide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: details),
+              const VerticalDivider(width: 1),
+              SizedBox(
+                width: (constraints.maxWidth * 0.40).clamp(230.0, 340.0).toDouble(),
+                child: controls,
+              ),
+            ],
+          );
+        }
+        // A fő gomb mindig a grafikon görgethető területe alatt marad.
+        return Column(
+          children: [
+            Expanded(child: details),
+            const Divider(height: 1),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.53),
+              child: controls,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _mobileMeasurementActions() {
+    final st = _rec.state;
+    final active = st == RecState.loading || st == RecState.recovering;
+    final canStart = _connected && !_auto && !active;
+    final unsaved = _setMeas.isNotEmpty && _anyUnsaved;
+    final buttons = <Widget>[
+      if (_countdown != null)
+        _mobileButton(
+          label: 'Automata leállítása ($_countdown s)',
+          icon: Icons.stop,
+          onPressed: _stopAuto,
+          primary: true,
+        )
+      else if (st == RecState.loading)
+        _mobileButton(
+          label: 'Terhelés VÉGE',
+          icon: Icons.flag,
+          onPressed: _markLoadEnd,
+          primary: true,
+        )
+      else if (st == RecState.recovering)
+        _mobileButton(
+          label: 'Mérés kézi befejezése',
+          icon: Icons.check_circle_outline,
+          onPressed: _manualFinish,
+          primary: true,
+        )
+      else if (!_connected)
+        _mobileButton(
+          label: 'Pulzusöv csatlakoztatása',
+          icon: Icons.bluetooth,
+          onPressed: _auto ? null : _connect,
+          primary: true,
+        )
+      else
+        _mobileButton(
+          label: 'Automata gyakorlatsor indítása',
+          icon: Icons.play_arrow,
+          onPressed: canStart ? _startAuto : null,
+          primary: true,
+        ),
+      if (_auto && _countdown == null)
+        _mobileButton(
+          label: 'Leállítás (a futó mérés elvész)',
+          icon: Icons.stop,
+          onPressed: _stopAuto,
+        ),
+      if (active && !_auto)
+        _mobileButton(
+          label: 'Megszakítás',
+          icon: Icons.close,
+          onPressed: _cancel,
+        ),
+      CompactStepper(
+        label: 'Elvégzett ismétlés',
+        value: _repsDone, min: 1, max: 40,
+        onChanged: (v) => setState(() => _repsDone = v),
+      ),
+      if (st == RecState.recovering)
+        _mobileButton(
+          label: 'Terhelés VÉGE jelölése',
+          icon: Icons.flag_outlined,
+          onPressed: _markLoadEnd,
+        ),
+      if (canStart)
+        _mobileButton(
+          label: 'Terhelés indul (kézi mérés)',
+          icon: Icons.play_arrow,
+          onPressed: _startLoad,
+        ),
+      if (!active && !_auto && unsaved)
+        _mobileButton(
+          label: 'Mentés az adatbázisba',
+          icon: Icons.save_outlined,
+          onPressed: _saveUnsaved,
+        ),
+      if (!active && !_auto && _plan.finished)
+        _mobileButton(
+          label: 'Új gyakorlatsor',
+          icon: Icons.restart_alt,
+          onPressed: _reset,
+        ),
+    ];
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // A fő művelet a másodlagos gomboktól függetlenül látható.
+          // Extrém alacsony ablaknál az egész panel görgethető.
+          if (constraints.maxHeight < 120) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 6),
+                    buttons[i],
+                  ],
+                ],
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                buttons.first,
+                const SizedBox(height: 6),
+                Flexible(
+                  child: SingleChildScrollView(
+                    key: ValueKey<String>('actions-${st.name}-${_countdown != null}-$_auto-$_connected'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 1; i < buttons.length; i++) ...[
+                          if (i > 1) const SizedBox(height: 6),
+                          buttons[i],
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _mobileResults() {
+    final meas = _meas;
+    final advice = _advice;
+    final busy = _shouldKeepScreenAwake;
+    return _mobileList('results', [
+      _planStrip(compact: true),
+      _summary(showDetails: true),
+      if (_plan.shouldStop) _stopBanner(),
+      if (advice == null)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Nincs még megjeleníthető sorozateredmény.'),
+          ),
+        ),
+      if (advice != null)
+        AdviceCard(advice: advice, prefix: 'Utolsó sorozat: '),
+      if (meas != null && advice != null) ...[
+        CurveCard(
+          samples: meas.samples,
+          loadEnd: meas.loadEndRel,
+          vagusTime: meas.vagusTime ?? 60,
+          m: advice.metrics,
+          color: lightColor(advice.light),
+          height: 250,
+          compact: true,
+        ),
+        MetricChips(meas: meas, m: advice.metrics),
+        for (final r in advice.reasons) Text('• $r'),
+      ],
+      ..._mobileMessages(),
+      _mobileButton(
+        label: _anyUnsaved || _setMeas.isEmpty ? 'Mentés az adatbázisba' : 'Elmentve',
+        icon: _anyUnsaved || _setMeas.isEmpty ? Icons.save : Icons.check,
+        onPressed: !busy && _setMeas.isNotEmpty && _anyUnsaved ? _saveUnsaved : null,
+        primary: _anyUnsaved,
+      ),
+      _mobileButton(
+        label: 'Mérés beillesztése',
+        icon: Icons.content_paste,
+        onPressed: busy ? null : _paste,
+      ),
+      _mobileButton(
+        label: 'Utolsó sorozat törlése',
+        icon: Icons.undo,
+        onPressed: busy || _plan.sets.isEmpty ? null : _undo,
+      ),
+      _mobileButton(
+        label: 'Gyakorlatsor másolása',
+        icon: Icons.copy,
+        onPressed: _plan.sets.isEmpty ? null : _copySession,
+      ),
+      _mobileButton(
+        label: 'Új gyakorlatsor',
+        icon: Icons.restart_alt,
+        onPressed: busy ? null : () async {
+          await _reset();
+          if (mounted && _plan.sets.isEmpty) _selectMobileTab(0);
+        },
+      ),
+    ]);
+  }
+
+  Widget _mobileSaved() {
+    return _mobileList('saved', [
+      _mobileButton(
+        label: 'Mentett gyakorlatsorok megnyitása',
+        icon: Icons.folder_open,
+        onPressed: _shouldKeepScreenAwake ? null : _openSaved,
+        primary: true,
+      ),
+      Text('Adatbázis', style: Theme.of(context).textTheme.titleMedium),
+      _mobileButton(
+        label: 'Adatbázis helye',
+        icon: Icons.storage_outlined,
+        onPressed: _showDatabaseLocation,
+      ),
+      _mobileButton(
+        label: 'Adatbázis mentése',
+        icon: Icons.upload_file,
+        onPressed: _databaseTransferAllowed ? _exportDatabaseBackup : null,
+      ),
+      _mobileButton(
+        label: 'Adatbázis visszatöltése',
+        icon: Icons.download,
+        onPressed: _databaseTransferAllowed ? _importDatabaseBackup : null,
+      ),
+      if (_dbTransferBusy) const LinearProgressIndicator(),
+      ..._mobileMessages(),
+    ]);
+  }
+
+  Widget _mobileSettingsPage() {
+    return _mobileList('settings', [
+      Card(
+        child: Column(
+          children: [
+            SwitchListTile(
+              title: const Text('Automatikus mentés'),
+              value: _autoSave,
+              onChanged: _auto ? null : (v) => setState(() => _autoSave = v),
+            ),
+            SwitchListTile(
+              title: const Text('Hangjelzések'),
+              value: _sound,
+              onChanged: (v) => setState(() => _sound = v),
+            ),
+            SwitchListTile(
+              title: const Text('Szimulált pulzusöv'),
+              value: _simulated,
+              onChanged: _connected || _shouldKeepScreenAwake
+                  ? null
+                  : (v) => setState(() {
+                      _simulated = v;
+                      _source = v ? SimulatedHrSource() : FlutterBluePlusHrSource();
+                    }),
+            ),
+          ],
+        ),
+      ),
+      _mobileConnection(),
+      Text('Hangpróba', style: Theme.of(context).textTheme.titleMedium),
+      for (final c in Cue.values)
+        _mobileButton(
+          label: c == Cue.start ? 'Indító' : (c == Cue.next ? 'Csengő' : 'Füttyök'),
+          icon: Icons.volume_up_outlined,
+          onPressed: () => _testSound(c),
+        ),
+      ..._mobileMessages(includeStatus: true),
+    ]);
+  }
+
+  Widget _setupPanel({bool compact = false, bool extraLocked = false}) {
+    final locked = _workoutId != null || extraLocked;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -865,6 +1413,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
+                    key: compact ? ValueKey<int?>(_practitioner?.id) : null,
                     isExpanded: true,
                     initialValue: _practitioner?.id,
                     hint: const Text('Válassz...'),
@@ -900,9 +1449,9 @@ class _HomePageState extends State<HomePage> {
             TextField(
               controller: _titleCtl,
               enabled: !locked,
-              decoration: const InputDecoration(
-                labelText: 'A gyakorlat megnevezése (pl. 5x5 felhúzás 50kg)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: compact ? 'Gyakorlat megnevezése' : 'A gyakorlat megnevezése (pl. 5x5 felhúzás 50kg)',
+                border: const OutlineInputBorder(),
               ),
             ),
             if (!locked && _titleSuggestions.isNotEmpty) ...[
@@ -920,11 +1469,13 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
             if (locked)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  'A gyakorlatsor már mentve van, a gyakorló és a megnevezés zárolva. Az Új gyakorlatsor gomb oldja fel.',
-                  style: TextStyle(fontSize: 12),
+                  extraLocked
+                      ? 'A futó mérés alatt a gyakorló és a megnevezés nem módosítható.'
+                      : 'A gyakorlatsor már mentve van, a gyakorló és a megnevezés zárolva. Az Új gyakorlatsor gomb oldja fel.',
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
           ],
@@ -993,10 +1544,11 @@ class _HomePageState extends State<HomePage> {
     Color color, {
     bool outlined = false,
     bool faded = false,
+    bool compact = false,
   }) {
     return Container(
-      width: 60,
-      height: 46,
+      width: compact ? 48 : 60,
+      height: compact ? 40 : 46,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: outlined || faded ? null : color,
@@ -1018,29 +1570,30 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _planStrip() {
+  Widget _planStrip({bool compact = false}) {
     final boxes = <Widget>[];
     for (var i = 0; i < _plan.targetSets; i++) {
       if (i < _plan.sets.length) {
         final s = _plan.sets[i];
-        boxes.add(_setBox('${s.reps}', lightColor(s.advice.light)));
+        boxes.add(_setBox('${s.reps}', lightColor(s.advice.light), compact: compact));
       } else if (i == _plan.sets.length) {
         boxes.add(
           _setBox(
             '${_plan.nextReps}',
             Theme.of(context).colorScheme.primary,
             outlined: true,
+            compact: compact,
           ),
         );
       } else {
-        boxes.add(_setBox('${_plan.targetReps}', Colors.grey, faded: true));
+        boxes.add(_setBox('${_plan.targetReps}', Colors.grey, faded: true, compact: compact));
       }
     }
-    return Wrap(spacing: 8, runSpacing: 8, children: boxes);
+    return Wrap(spacing: compact ? 6 : 8, runSpacing: compact ? 6 : 8, children: boxes);
   }
 
-  Widget _summary() {
-    final compact = MediaQuery.sizeOf(context).width < 600;
+  Widget _summary({bool showDetails = false}) {
+    final compact = !showDetails && _useMobileLayout(context);
     if (_plan.sets.isEmpty) {
       return Text(
         compact
@@ -1226,8 +1779,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _livePanel() {
-    final compact = MediaQuery.sizeOf(context).width < 600;
+  Widget _livePanel({bool mobile = false, double graphHeight = 260}) {
+    final compact = mobile || MediaQuery.sizeOf(context).width < 600;
     final st = _rec.state;
     String stateText;
     switch (st) {
@@ -1253,7 +1806,7 @@ class _HomePageState extends State<HomePage> {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(mobile ? 8 : 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1262,8 +1815,8 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Text(
                   _liveBpm == null ? '--' : _liveBpm!.toStringAsFixed(0),
-                  style: const TextStyle(
-                    fontSize: 48,
+                  style: TextStyle(
+                    fontSize: mobile ? 44 : 48,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1272,7 +1825,7 @@ class _HomePageState extends State<HomePage> {
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text('bpm'),
                 ),
-                const SizedBox(width: 24),
+                SizedBox(width: mobile ? 12 : 24),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -1281,7 +1834,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
-            if (_screenAwake && MediaQuery.sizeOf(context).width >= 600)
+            if (_screenAwake && !mobile && MediaQuery.sizeOf(context).width >= 600)
               const Padding(
                 padding: EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -1305,9 +1858,10 @@ class _HomePageState extends State<HomePage> {
                 vagusTime: _rec.vagusTime,
                 m: m,
                 color: Theme.of(context).colorScheme.primary,
-                height: 260,
+                height: graphHeight,
+                compact: mobile,
               ),
-            ] else if (MediaQuery.sizeOf(context).width >= 600) ...[
+            ] else if (!mobile && MediaQuery.sizeOf(context).width >= 600) ...[
               const SizedBox(height: 8),
               Container(
                 height: 170,

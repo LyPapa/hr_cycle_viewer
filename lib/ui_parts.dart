@@ -85,6 +85,58 @@ class MetricChips extends StatelessWidget {
   }
 }
 
+/// Teljes szélességű, érintésre optimalizált léptető.
+class CompactStepper extends StatelessWidget {
+  final String label;
+  final int value;
+  final int min;
+  final int max;
+  final ValueChanged<int>? onChanged;
+
+  const CompactStepper({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        IconButton(
+          tooltip: '$label csökkentése',
+          icon: const Icon(Icons.remove_circle_outline),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: change != null && value > min
+              ? () => change(value - 1)
+              : null,
+        ),
+        SizedBox(
+          width: 42,
+          child: Text(
+            '$value',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+        ),
+        IconButton(
+          tooltip: '$label növelése',
+          icon: const Icon(Icons.add_circle_outline),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: change != null && value < max
+              ? () => change(value + 1)
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
 class CurveCard extends StatelessWidget {
   final List<HrSample> samples;
   final double loadEnd;
@@ -92,6 +144,7 @@ class CurveCard extends StatelessWidget {
   final CurveMetrics m;
   final Color color;
   final double height;
+  final bool compact;
 
   const CurveCard({
     super.key,
@@ -101,6 +154,7 @@ class CurveCard extends StatelessWidget {
     required this.m,
     required this.color,
     this.height = 340,
+    this.compact = false,
   });
 
   @override
@@ -108,8 +162,9 @@ class CurveCard extends StatelessWidget {
     return SizedBox(
       height: height,
       child: Card(
+        margin: compact ? EdgeInsets.zero : null,
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: EdgeInsets.all(compact ? 4 : 8),
           child: CustomPaint(
             size: Size.infinite,
             painter: CurvePainter(
